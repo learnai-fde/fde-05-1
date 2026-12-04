@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 RootCauseCategory = Literal[
     "unstructured_synthesis",
@@ -40,6 +40,7 @@ class WorkflowStepObservation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
+    workflow_id: str = Field(min_length=1)
     step_id: str = Field(min_length=1)
     step_name: str = Field(min_length=1)
     daily_volume: int
@@ -48,7 +49,7 @@ class WorkflowStepObservation(BaseModel):
     root_cause: RootCauseCategory
     involves_external_write: bool = False
 
-    @field_validator("step_id", "step_name")
+    @field_validator("workflow_id", "step_id", "step_name")
     @classmethod
     def _validate_strings(cls, value: str, info) -> str:
         return _require_non_blank(value, info.field_name)
@@ -77,28 +78,37 @@ class BottleneckFinding(BaseModel):
     ai_pilot_candidate: bool
     recommended_action: str = Field(min_length=1)
 
+    @field_validator("step_id", "step_name", "recommended_action")
+    @classmethod
+    def _validate_strings(cls, value: str, info) -> str:
+        return _require_non_blank(value, info.field_name)
+
 
 class PilotScopeSpec(BaseModel):
-    """Scoped phase-one pilot charter with baselines, targets, and non-goals."""
+    """Pilot charter; weighted step-minute metrics are not pooled case-level medians."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     pilot_name: str = Field(min_length=1)
-    target_step_ids: list[str] = Field(min_length=1)
+    primary_workflow_id: str = Field(min_length=1)
+    target_step_ids: list[str] = Field(min_length=1, max_length=2)
+    out_of_scope_step_ids: list[str] = Field(default_factory=list)
     out_of_scope_items: list[str] = Field(min_length=1)
-    baseline_median_minutes: float
-    target_median_minutes: float
+    # For multiple steps, this is a daily-volume-weighted average of per-step medians,
+    # not a pooled median across individual cases.
+    baseline_weighted_step_minutes: float
+    target_weighted_step_minutes: float
     baseline_error_rate: float
     target_error_rate: float
     human_approval_required_for_writes: bool = True
     pilot_duration_weeks: int = Field(default=4)
 
-    @field_validator("pilot_name")
+    @field_validator("pilot_name", "primary_workflow_id")
     @classmethod
-    def _validate_pilot_name(cls, value: str) -> str:
-        return _require_non_blank(value, "pilot_name")
+    def _validate_names(cls, value: str, info) -> str:
+        return _require_non_blank(value, info.field_name)
 
-    @field_validator("target_step_ids", "out_of_scope_items")
+    @field_validator("target_step_ids", "out_of_scope_step_ids", "out_of_scope_items")
     @classmethod
     def _validate_lists(cls, values: list[str], info) -> list[str]:
         cleaned = [_require_non_blank(item, info.field_name) for item in values]
@@ -107,8 +117,8 @@ class PilotScopeSpec(BaseModel):
         return cleaned
 
     @field_validator(
-        "baseline_median_minutes",
-        "target_median_minutes",
+        "baseline_weighted_step_minutes",
+        "target_weighted_step_minutes",
         "baseline_error_rate",
         "target_error_rate",
     )
@@ -136,3 +146,24 @@ class DiscoveryReadinessReport(BaseModel):
     approved: bool
     findings: list[BottleneckFinding] = Field(min_length=1)
     blocking_reasons: list[str] = Field(default_factory=list)
+
+    @field_validator("blocking_reasons")
+    @classmethod
+    def _validate_reasons(cls, values: list[str]) -> list[str]:
+        cleaned = [_require_non_blank(item, "blocking_reasons") for item in values]
+        if len(cleaned) != len(set(cleaned)):
+            raise ValueError("blocking_reasons must not contain duplicates")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_report_consistency(self):
+        finding_ids = [finding.step_id for finding in self.findings]
+        if len(finding_ids) != len(set(finding_ids)):
+            raise ValueError("findings must not contain duplicate step_id values")
+        if self.approved and self.blocking_reasons:
+            raise ValueError("approved reports must not contain blocking reasons")
+        if not self.approved and not self.blocking_reasons:
+            raise ValueError("rejected reports must contain at least one blocking reason")
+        if self.approved and not any(finding.ai_pilot_candidate for finding in self.findings):
+            raise ValueError("approved reports must contain at least one AI pilot candidate")
+        return self
