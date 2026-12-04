@@ -4,9 +4,9 @@ Reference implementation for **FDE Module 05.1 (Customer Discovery & Pilot Scopi
 
 ## What This Covers
 
-- **Northwind discovery brief (`docs/northwind_discovery_brief.md`):** Documents shadowed workflow steps, baseline metrics, target thresholds, and explicit non-goals.
-- **Bottleneck classification (`classify_bottlenecks`):** Separates AI-addressable unstructured synthesis steps from upstream intake defects and deterministic rule gaps.
-- **Pilot scope gate (`evaluate_pilot_scope`):** Enforces narrow phase-one scope, measurable target improvements over baselines, and human sign-off on external writes.
+- **Northwind discovery brief (`docs/northwind_discovery_brief.md`):** Documents workflow shadowing findings, baseline and target metrics, explicit non-goals, and human-in-the-loop constraints.
+- **Bottleneck classification (`classify_bottlenecks`):** Separates AI-addressable unstructured synthesis steps from upstream data defects and deterministic rule gaps.
+- **Pilot scope gate (`evaluate_pilot_scope`):** Enforces a single primary workflow, bounded target and out-of-scope step classifications, daily-volume-weighted baseline checks, target improvements, and human approval on external writes.
 
 ## Setup & Running Tests
 
